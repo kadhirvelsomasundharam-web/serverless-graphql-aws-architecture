@@ -1,0 +1,56 @@
+flowchart TB
+    User["User Browser"] -->|"HTTPS GET/Assets"| CloudFront["CloudFront CDN (HTTPS + OAC)"]
+    CloudFront -->|"SigV4 OAC Read"| S3["Private S3 Bucket (React + Vite Dist)"]
+
+    User -->|"HTTPS POST /graphql & /mutation"| APIGW["Amazon API Gateway (REST API + CORS)"]
+
+    subgraph VPC["AWS VPC (10.20.0.0/16 - 2 Availability Zones)"]
+        subgraph PublicSubnets["Public Subnets (2 AZs)"]
+            NAT["NAT Gateway + IGW"]
+        end
+
+        subgraph PrivateApp["Private Application Subnets (2 AZs)"]
+            QueryLambda["Lambda: queryHandler (Node.js 20, Apollo Server)"]
+            MutationLambda["Lambda: mutationHandler (Node.js 20, Apollo Server)"]
+            InternalALB["Internal ALB (Port 80, SG: internal-alb-sg)"]
+            Fargate["ECS Fargate Service (graphql-fargate, Port 4000, Auto Scaling)"]
+        end
+
+        subgraph PrivateDB["Private Database Subnets (2 AZs)"]
+            RDS["Amazon RDS PostgreSQL 16 (db.t4g.micro, KMS Encrypted, Port 5432)"]
+            RDSReplica["RDS Read Replica (Optional)"]
+        end
+    end
+
+    APIGW -->|"Invoke"| QueryLambda
+    APIGW -->|"Invoke"| MutationLambda
+
+    QueryLambda -->|"Complex Queries (itemStats / searchItems)"| InternalALB
+    MutationLambda -->|"Complex Mutations"| InternalALB
+    InternalALB -->|"TCP 4000 (fargate-sg)"| Fargate
+
+    QueryLambda -->|"TCP 5432 (rds-sg)"| RDS
+    MutationLambda -->|"TCP 5432 (rds-sg)"| RDS
+    Fargate -->|"TCP 5432 (rds-sg)"| RDS
+    RDS -.->|"Async Replication"| RDSReplica
+
+    MutationLambda -->|"sns:Publish Item Events"| ItemSNS["SNS Topic: ItemEvents"]
+    ItemSNS -->|"Trigger"| SubNotifier["Lambda: subscriptionNotifier"]
+
+    QueryLambda -.->|"GetSecretValue (via NAT/TLS)"| Secrets["AWS Secrets Manager (RDS Creds & API Keys)"]
+    MutationLambda -.->|"GetSecretValue (via NAT/TLS)"| Secrets
+    Fargate -.->|"ECS Secrets Injection"| Secrets
+
+    QueryLambda -.->|"Logs, Errors, p95 Duration"| CloudWatch["CloudWatch Logs, Metrics & Alarms"]
+    MutationLambda -.->|"Logs, Errors, p95 Duration"| CloudWatch
+    Fargate -.->|"Container Insights & App Logs"| CloudWatch
+    RDS -.->|"CPU, Connections, Logs"| CloudWatch
+    CloudWatch -->|"Alarm Trigger"| OpsSNS["SNS Topic: Ops Alerts"]
+    CloudWatch -->|"Canary Alarm Breach"| CodeDeploy["CodeDeploy Canary Auto-Rollback"]
+
+    GitHub["GitHub Actions CI/CD"] -->|"OIDC AssumeRoleWithWebIdentity"| IAM["Least-Privilege IAM Roles"]
+    IAM -->|"Sync & Invalidate"| S3
+    IAM -->|"Invalidate Cache"| CloudFront
+    IAM -->|"Push Container Image"| ECR["Amazon ECR"]
+    ECR -->|"Pull Image"| Fargate
+    IAM -->|"SAM Deploy / ECS Update"| APIGW

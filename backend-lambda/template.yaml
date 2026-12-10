@@ -1,0 +1,317 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  GraphQL-Based Serverless Architecture with RDS Integration.
+  Deploys queryHandler, mutationHandler, and subscriptionNotifier Lambdas
+  with VPC access, Secrets Manager least-privilege IAM, CloudWatch alarms,
+  and automated CodeDeploy canary rollback.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnet IDs for Lambda VPC ENIs (must reach RDS and internal Fargate ALB)
+  LambdaSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group ID attached to Lambda functions
+  DbSecretArn:
+    Type: String
+    Description: ARN of the AWS Secrets Manager secret storing RDS PostgreSQL credentials
+  DbHost:
+    Type: String
+    Description: RDS PostgreSQL endpoint or RDS Proxy hostname
+  DbPort:
+    Type: Number
+    Default: 5432
+  DbName:
+    Type: String
+    Default: itemsdb
+  FargateGraphqlUrl:
+    Type: String
+    Description: Internal ALB URL for the private ECS Fargate GraphQL service (e.g. http://internal-alb/graphql)
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: CORS Allow-Origin header value for frontend clients
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64
+    Timeout: 15
+    MemorySize: 256
+    Tracing: Active
+    Environment:
+      Variables:
+        NODE_OPTIONS: --enable-source-maps
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+
+Resources:
+  ItemEventsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub graphql-item-events-${Environment}
+
+  GraphqlApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Environment
+      TracingEnabled: true
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: !Sub "'${AllowedOrigin}'"
+
+  QueryHandlerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/queryHandler.ts
+    Properties:
+      FunctionName: !Sub graphql-query-handler-${Environment}
+      CodeUri: .
+      Handler: queryHandler.handler
+      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: Canary10Percent5Minutes
+        Alarms:
+          - !Ref QueryHandlerErrorsAlarm
+          - !Ref QueryHandlerDurationAlarm
+      VpcConfig:
+        SecurityGroupIds:
+          - !Ref LambdaSecurityGroupId
+        SubnetIds: !Ref PrivateSubnetIds
+      Environment:
+        Variables:
+          DB_SECRET_ARN: !Ref DbSecretArn
+          DB_HOST: !Ref DbHost
+          DB_PORT: !Ref DbPort
+          DB_NAME: !Ref DbName
+          FARGATE_GRAPHQL_URL: !Ref FargateGraphqlUrl
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadRdsCredentialsFromSecretsManager
+              Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Ref DbSecretArn
+      Events:
+        GetGraphql:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GraphqlApi
+            Path: /graphql
+            Method: GET
+        PostGraphql:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GraphqlApi
+            Path: /graphql
+            Method: POST
+        PostQuery:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GraphqlApi
+            Path: /query
+            Method: POST
+
+  MutationHandlerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/mutationHandler.ts
+    Properties:
+      FunctionName: !Sub graphql-mutation-handler-${Environment}
+      CodeUri: .
+      Handler: mutationHandler.handler
+      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: Canary10Percent5Minutes
+        Alarms:
+          - !Ref MutationHandlerErrorsAlarm
+          - !Ref MutationHandlerDurationAlarm
+      VpcConfig:
+        SecurityGroupIds:
+          - !Ref LambdaSecurityGroupId
+        SubnetIds: !Ref PrivateSubnetIds
+      Environment:
+        Variables:
+          DB_SECRET_ARN: !Ref DbSecretArn
+          DB_HOST: !Ref DbHost
+          DB_PORT: !Ref DbPort
+          DB_NAME: !Ref DbName
+          FARGATE_GRAPHQL_URL: !Ref FargateGraphqlUrl
+          NOTIFICATION_TOPIC_ARN: !Ref ItemEventsTopic
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadRdsCredentialsFromSecretsManager
+              Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Ref DbSecretArn
+            - Sid: PublishItemEventsToSns
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref ItemEventsTopic
+      Events:
+        PostMutation:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GraphqlApi
+            Path: /mutation
+            Method: POST
+        PostGraphqlMutation:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GraphqlApi
+            Path: /graphql/mutation
+            Method: POST
+
+  SubscriptionNotifierFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/subscriptionNotifier.ts
+    Properties:
+      FunctionName: !Sub graphql-subscription-notifier-${Environment}
+      CodeUri: .
+      Handler: subscriptionNotifier.handler
+      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: AllAtOnce
+        Alarms:
+          - !Ref SubscriptionNotifierErrorsAlarm
+      Events:
+        ItemEventsSubscription:
+          Type: SNS
+          Properties:
+            Topic: !Ref ItemEventsTopic
+
+  QueryHandlerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-query-handler-errors
+      AlarmDescription: Triggers rollback when queryHandler reports Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref QueryHandlerFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  QueryHandlerDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-query-handler-p95-duration
+      AlarmDescription: Triggers rollback when queryHandler p95 duration exceeds 5000ms
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref QueryHandlerFunction
+      ExtendedStatistic: p95
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 5000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  MutationHandlerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-mutation-handler-errors
+      AlarmDescription: Triggers rollback when mutationHandler reports Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref MutationHandlerFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  MutationHandlerDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-mutation-handler-p95-duration
+      AlarmDescription: Triggers rollback when mutationHandler p95 duration exceeds 5000ms
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref MutationHandlerFunction
+      ExtendedStatistic: p95
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 5000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  SubscriptionNotifierErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-subscription-notifier-errors
+      AlarmDescription: Triggers rollback when subscriptionNotifier reports Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SubscriptionNotifierFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  GraphqlQueryUrl:
+    Description: Public API Gateway endpoint for GraphQL queries
+    Value: !Sub https://${GraphqlApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/graphql
+  GraphqlMutationUrl:
+    Description: Public API Gateway endpoint for GraphQL mutations
+    Value: !Sub https://${GraphqlApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/mutation
+  ItemEventsTopicArn:
+    Description: SNS topic ARN for item mutation notifications
+    Value: !Ref ItemEventsTopic
+  QueryHandlerAliasArn:
+    Description: Live alias ARN for QueryHandlerFunction
+    Value: !Ref QueryHandlerFunction.Alias
+  MutationHandlerAliasArn:
+    Description: Live alias ARN for MutationHandlerFunction
+    Value: !Ref MutationHandlerFunction.Alias

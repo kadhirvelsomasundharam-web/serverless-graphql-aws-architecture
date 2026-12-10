@@ -1,0 +1,30 @@
+{
+  "name": "backend-lambda",
+  "version": "1.0.0",
+  "description": "AWS Lambda GraphQL handlers (queryHandler, mutationHandler, subscriptionNotifier) with Secrets Manager RDS integration and SAM template",
+  "main": "dist/handlers/queryHandler.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@apollo/server": "^4.11.3",
+    "@as-integrations/aws-lambda": "^3.1.0",
+    "@aws-sdk/client-secrets-manager": "^3.709.0",
+    "@aws-sdk/client-sns": "^3.709.0",
+    "graphql": "^16.9.0",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/node": "^20.17.16",
+    "@types/pg": "^8.11.10",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

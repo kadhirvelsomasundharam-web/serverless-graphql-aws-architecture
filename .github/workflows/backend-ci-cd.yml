@@ -1,0 +1,200 @@
+name: Backend CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend-lambda/**'
+      - 'graphql-fargate/**'
+      - 'database/**'
+      - '.github/workflows/backend-ci-cd.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend-lambda/**'
+      - 'graphql-fargate/**'
+      - 'database/**'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Typecheck & Unit Test Lambda + Fargate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify graphql-fargate
+        working-directory: graphql-fargate
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Verify backend-lambda
+        working-directory: backend-lambda
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Verify Docker image builds cleanly
+        working-directory: graphql-fargate
+        run: docker build -t graphql-fargate:ci .
+
+  deploy:
+    name: Deploy ECR, ECS Fargate & SAM Lambda with Rollback
+    needs: test-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      SAM_STACK_NAME: ${{ vars.SAM_STACK_NAME || 'graphql-serverless-backend-dev' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup AWS SAM CLI
+        uses: aws-sam/setup-sam@v2
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Capture pre-deploy ECS and SAM state for rollback
+        id: predeploy
+        run: |
+          PREV_TASK_DEF=$(aws ecs describe-services \
+            --cluster "${{ vars.ECS_CLUSTER_NAME }}" \
+            --services "${{ vars.ECS_SERVICE_NAME }}" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          echo "prev_task_def=${PREV_TASK_DEF}" >> "$GITHUB_OUTPUT"
+
+          if aws cloudformation describe-stacks --stack-name "$SAM_STACK_NAME" >/dev/null 2>&1; then
+            echo "stack_existed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stack_existed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push graphql-fargate image to ECR
+        working-directory: graphql-fargate
+        env:
+          ECR_REPO: ${{ vars.ECR_REPOSITORY_URL }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "${ECR_REPO}:${IMAGE_TAG}" -t "${ECR_REPO}:latest" .
+          docker push "${ECR_REPO}:${IMAGE_TAG}"
+          docker push "${ECR_REPO}:latest"
+
+      - name: Deploy new ECS Fargate task definition revision
+        run: |
+          TASK_DEF_JSON=$(aws ecs describe-task-definition \
+            --task-definition "${{ vars.ECS_TASK_DEFINITION_FAMILY }}" \
+            --query 'taskDefinition' \
+            --output json)
+          NEW_TASK_DEF=$(echo "$TASK_DEF_JSON" | jq --arg IMAGE "${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}" '
+            .containerDefinitions[0].image = $IMAGE |
+            del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+          ')
+          NEW_TASK_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "$NEW_TASK_DEF" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          aws ecs update-service \
+            --cluster "${{ vars.ECS_CLUSTER_NAME }}" \
+            --service "${{ vars.ECS_SERVICE_NAME }}" \
+            --task-definition "$NEW_TASK_ARN" \
+            --force-new-deployment
+          aws ecs wait services-stable \
+            --cluster "${{ vars.ECS_CLUSTER_NAME }}" \
+            --services "${{ vars.ECS_SERVICE_NAME }}"
+
+      - name: Build and deploy AWS SAM Lambda stack
+        working-directory: backend-lambda
+        run: |
+          npm ci
+          sam build --template-file template.yaml
+          sam deploy \
+            --stack-name "$SAM_STACK_NAME" \
+            --resolve-s3 \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --on-failure ROLLBACK \
+            --parameter-overrides \
+              Environment="${{ vars.ENVIRONMENT || 'dev' }}" \
+              PrivateSubnetIds="${{ vars.PRIVATE_SUBNET_IDS }}" \
+              LambdaSecurityGroupId="${{ vars.LAMBDA_SECURITY_GROUP_ID }}" \
+              DbSecretArn="${{ secrets.DB_SECRET_ARN }}" \
+              DbHost="${{ vars.DB_HOST }}" \
+              DbPort="${{ vars.DB_PORT || '5432' }}" \
+              DbName="${{ vars.DB_NAME || 'itemsdb' }}" \
+              FargateGraphqlUrl="${{ vars.FARGATE_GRAPHQL_URL }}" \
+              AllowedOrigin="${{ vars.ALLOWED_ORIGIN || '*' }}"
+
+      - name: Run post-deploy GraphQL smoke tests
+        id: smoke
+        run: |
+          QUERY_URL=$(aws cloudformation describe-stacks \
+            --stack-name "$SAM_STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='GraphqlQueryUrl'].OutputValue" \
+            --output text)
+          echo "Testing GraphQL Lambda -> RDS query on $QUERY_URL"
+          curl -fsS -X POST "$QUERY_URL" \
+            -H "content-type: application/json" \
+            -d '{"query":"query { items { id title status } }"}' | jq -e '.data.items != null'
+
+          echo "Testing complex GraphQL Lambda -> ECS Fargate forwarding on $QUERY_URL"
+          curl -fsS -X POST "$QUERY_URL" \
+            -H "content-type: application/json" \
+            -d '{"query":"query { itemStats { total todo inProgress done } }"}' | jq -e '.data.itemStats.total != null'
+
+      - name: Automated rollback on failure
+        if: failure()
+        run: |
+          echo "Deployment or smoke test failed — executing automated rollback."
+          PREV_TASK_DEF="${{ steps.predeploy.outputs.prev_task_def }}"
+          if [ -n "$PREV_TASK_DEF" ] && [ "$PREV_TASK_DEF" != "None" ]; then
+            echo "Rolling back ECS service to $PREV_TASK_DEF"
+            aws ecs update-service \
+              --cluster "${{ vars.ECS_CLUSTER_NAME }}" \
+              --service "${{ vars.ECS_SERVICE_NAME }}" \
+              --task-definition "$PREV_TASK_DEF" \
+              --force-new-deployment || true
+          fi
+
+          STACK_STATUS=$(aws cloudformation describe-stacks \
+            --stack-name "$SAM_STACK_NAME" \
+            --query 'Stacks[0].StackStatus' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
+          echo "Current SAM stack status: $STACK_STATUS"
+
+          if [ "${{ steps.predeploy.outputs.stack_existed }}" = "false" ] && [ "$STACK_STATUS" != "NOT_FOUND" ]; then
+            echo "Cleaning up failed initial SAM stack with sam delete"
+            sam delete --stack-name "$SAM_STACK_NAME" --no-prompts || true
+          elif [ "$STACK_STATUS" = "UPDATE_FAILED" ] || [ "$STACK_STATUS" = "UPDATE_ROLLBACK_FAILED" ]; then
+            aws cloudformation rollback-stack --stack-name "$SAM_STACK_NAME" || true
+          fi
