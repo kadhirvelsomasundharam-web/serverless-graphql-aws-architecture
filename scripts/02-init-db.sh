@@ -40,7 +40,7 @@ read_tfvar() {
 
 PROJECT_NAME="$(read_tfvar "project_name" "graphql-serverless")"
 ENVIRONMENT="$(read_tfvar "environment" "dev")"
-AWS_REGION="$(read_tfvar "aws_region" "ap-south-1")"
+AWS_REGION="$(read_tfvar "aws_region" "ap-southeast-2")"
 SAM_STACK_NAME="${PROJECT_NAME}-backend-${ENVIRONMENT}"
 
 export AWS_REGION

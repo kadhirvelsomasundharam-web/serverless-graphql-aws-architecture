@@ -79,3 +79,11 @@ Review each script before executing it in your terminal:
    - Deletes the AWS SAM CloudFormation stack (releasing Lambda VPC ENIs).
    - Empties all versions/objects from the private frontend S3 bucket and deletes all ECR images.
    - Runs `terraform -chdir=infra destroy` and verifies resource cleanup.
+
+---
+
+## 5. AWS Free Plan & Account Constraints (`908244053072`)
+
+- **Region Restriction**: AWS Organizations SCP `p-jz2s11ll` restricts account `908244053072` to `ap-southeast-2` (Sydney).
+- **RDS Backup Retention**: Free Plan limits `aws_db_instance.primary` to `backup_retention_period = 1` (`db_backup_retention_period` in `infra/variables.tf`).
+- **CloudFront Verification Gate**: `aws_cloudfront_distribution.frontend` requires AWS Support account verification approval before creation; until approved, deploy RDS, Secrets Manager, and ECS Fargate via targeted `terraform apply` before completing the full apply.

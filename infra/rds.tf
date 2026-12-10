@@ -20,7 +20,7 @@ resource "aws_kms_key" "rds" {
 resource "aws_db_instance" "primary" {
   identifier     = "${local.name_prefix}-postgres"
   engine         = "postgres"
-  engine_version = "16.4"
+  engine_version = var.db_engine_version
   instance_class = var.db_instance_class
 
   db_name  = var.db_name
@@ -38,7 +38,7 @@ resource "aws_db_instance" "primary" {
   publicly_accessible    = false
   multi_az               = var.environment == "prod"
 
-  backup_retention_period         = 7
+  backup_retention_period         = var.db_backup_retention_period
   backup_window                   = "03:00-04:00"
   maintenance_window              = "sun:04:30-sun:05:30"
   auto_minor_version_upgrade      = true

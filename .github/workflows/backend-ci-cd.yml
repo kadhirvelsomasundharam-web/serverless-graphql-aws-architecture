@@ -59,7 +59,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
       SAM_STACK_NAME: ${{ vars.SAM_STACK_NAME || 'graphql-serverless-backend-dev' }}
     steps:
       - name: Checkout repository

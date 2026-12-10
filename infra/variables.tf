@@ -18,7 +18,7 @@ variable "environment" {
 variable "aws_region" {
   description = "AWS region for deployment"
   type        = string
-  default     = "us-east-1"
+  default     = "ap-southeast-2"
 }
 
 variable "vpc_cidr" {
@@ -45,6 +45,12 @@ variable "db_instance_class" {
   default     = "db.t4g.micro"
 }
 
+variable "db_engine_version" {
+  description = "RDS PostgreSQL engine version (available 16.x versions in ap-southeast-2: 16.11-16.16)"
+  type        = string
+  default     = "16.16"
+}
+
 variable "db_allocated_storage" {
   description = "Initial RDS storage in GiB"
   type        = number
@@ -55,6 +61,17 @@ variable "db_max_allocated_storage" {
   description = "Maximum RDS autoscaling storage in GiB"
   type        = number
   default     = 100
+}
+
+variable "db_backup_retention_period" {
+  description = "Automated RDS backup retention in days (default 1 for AWS Free Plan compatibility)"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.db_backup_retention_period >= 0 && var.db_backup_retention_period <= 35
+    error_message = "db_backup_retention_period must be between 0 and 35 days."
+  }
 }
 
 variable "enable_read_replica" {

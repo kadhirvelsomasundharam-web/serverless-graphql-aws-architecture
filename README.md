@@ -104,7 +104,7 @@ Save the Terraform outputs (`private_app_subnet_ids`, `lambda_security_group_id`
 ### Step 2: Build & Push `graphql-fargate` Container to ECR
 ```bash
 ECR_URL=$(terraform -chdir=infra output -raw ecr_repository_url)
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "$ECR_URL"
+aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin "$ECR_URL"
 
 cd graphql-fargate
 docker build -t "${ECR_URL}:latest" .
@@ -173,7 +173,9 @@ Set the following in GitHub Repository **Settings → Secrets and variables → 
 ## Database Setup & Scaling
 
 - **Engine & Sizing**: RDS PostgreSQL 16 on `db.t4g.micro` (`gp3`) encrypted with a rotation-enabled customer-managed KMS key.
-- **Backups & High Availability**: 7-day automated backup retention, CloudWatch PostgreSQL log exports (`postgresql`, `upgrade`), `multi_az = true` and `deletion_protection = true` in `prod`.
+- **Backups & High Availability**: 1-day automated backup retention by default (`db_backup_retention_period = 1` for AWS Free Plan compatibility; configurable up to 35 days), CloudWatch PostgreSQL log exports (`postgresql`, `upgrade`), `multi_az = true` and `deletion_protection = true` in `prod`.
+
+> **AWS Free Plan & Account Constraints (`908244053072`)**: Account `908244053072` is restricted by AWS Organizations SCP `p-jz2s11ll` to `ap-southeast-2`, requires `backup_retention_period = 1` on RDS, and requires AWS Support account verification before `aws_cloudfront_distribution` can be created.
 - **Scaling**: Storage autoscaling (`20 GiB` → `100 GiB`) is enabled by default, and `enable_read_replica = true` provisions an encrypted private read replica.
 
 ---

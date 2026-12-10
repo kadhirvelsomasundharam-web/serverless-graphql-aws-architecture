@@ -17,6 +17,12 @@ See [docs/AI_OPS_WORKFLOW.md](docs/AI_OPS_WORKFLOW.md) for the full operational 
   - Never run mutating AWS CLI, `terraform apply`/`destroy`, or `sam deploy`/`delete` commands directly.
   - Always generate clear, step-by-step scripts and commands (under `scripts/`) with verification checks for human review and execution.
 
+## AWS Free Plan & Account Constraints (`908244053072`)
+- **Region Lock (`ap-southeast-2`)**: AWS Organizations SCP `p-jz2s11ll` restricts account `908244053072` to `ap-southeast-2` (Sydney); other regions fail with `UnauthorizedOperation`.
+- **RDS Free Plan Limit**: `aws_db_instance.primary` requires `backup_retention_period = 1` (`var.db_backup_retention_period`); higher values trigger `FreeTierRestrictionError`.
+- **RDS PostgreSQL Engine Version (`ap-southeast-2`)**: `16.4` is unavailable in `ap-southeast-2` (available 16.x versions: `16.11`–`16.16`); `var.db_engine_version` defaults to `"16.16"`.
+- **CloudFront Verification Gate**: Creating `aws_cloudfront_distribution` returns `AccessDenied` until the pending AWS Support account verification ticket for `908244053072` is approved; use targeted `terraform apply` for RDS + ECS Fargate until verified.
+
 ## Security & Secrets Hygiene
 - **Never commit AWS credentials, IAM keys, PEM files, or `.env` files.** Only commit `.env.example` templates with placeholder values.
 - **Store all runtime secrets (RDS credentials, API keys) in AWS Secrets Manager** or SSM Parameter Store (`SecureString`), never hardcoded in source code, `template.yaml`, or Docker images.
