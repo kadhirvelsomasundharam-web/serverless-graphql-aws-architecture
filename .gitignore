@@ -24,6 +24,8 @@ samconfig.toml
 .terraform.lock.hcl
 *.tfvars
 !*.tfvars.example
+tfplan
+*.tfplan
 
 # Logs & OS
 *.log

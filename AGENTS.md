@@ -7,6 +7,16 @@ This repository implements a **GraphQL-Based Serverless Architecture with RDS In
 - `graphql-fargate/`: Private Node.js 20 + TypeScript Apollo Server running on ECS Fargate inside private subnets, backed by Amazon RDS PostgreSQL.
 - `database/`: PostgreSQL schema (`schema.sql`) and seed data (`seed.sql`).
 
+## AWS Dual-Profile & AI Operations Governance
+See [docs/AI_OPS_WORKFLOW.md](docs/AI_OPS_WORKFLOW.md) for the full operational workflow.
+- **Default CLI Profile (`agy-auditor`)**: Configured with `ReadOnlyAccess` + `SecurityAudit` and an inline explicit `Deny` (`DenySecretPayloads`) blocking `secretsmanager:GetSecretValue`, `secretsmanager:GetRandomPassword`, `ssm:GetParameter`, `ssm:GetParameters`, `ssm:GetParametersByPath`, and `kms:Decrypt`.
+- **Execution CLI Profile (`kadhirvel-devops-admin`)**: Configured with `AdministratorAccess` for exclusive use by the human operator via `AWS_PROFILE=kadhirvel-devops-admin`.
+- **Mandatory Rules for All AI Agents**:
+  - Always perform AWS inspection using the default read-only profile (`agy-auditor`).
+  - Never request, switch to, or execute commands with `kadhirvel-devops-admin`.
+  - Never run mutating AWS CLI, `terraform apply`/`destroy`, or `sam deploy`/`delete` commands directly.
+  - Always generate clear, step-by-step scripts and commands (under `scripts/`) with verification checks for human review and execution.
+
 ## Security & Secrets Hygiene
 - **Never commit AWS credentials, IAM keys, PEM files, or `.env` files.** Only commit `.env.example` templates with placeholder values.
 - **Store all runtime secrets (RDS credentials, API keys) in AWS Secrets Manager** or SSM Parameter Store (`SecureString`), never hardcoded in source code, `template.yaml`, or Docker images.
