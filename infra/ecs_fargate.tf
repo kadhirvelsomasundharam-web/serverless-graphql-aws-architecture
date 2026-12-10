@@ -34,7 +34,7 @@ resource "aws_ecr_lifecycle_policy" "graphql_fargate" {
 
 # Internal Application Load Balancer in private subnets
 resource "aws_lb" "internal_alb" {
-  name               = "${local.name_prefix}-int-alb"
+  name               = "${substr(local.name_prefix, 0, 24)}-int-alb"
   internal           = true
   load_balancer_type = "application"
   security_groups    = [aws_security_group.internal_alb.id]
@@ -48,7 +48,7 @@ resource "aws_lb" "internal_alb" {
 }
 
 resource "aws_lb_target_group" "fargate" {
-  name        = "${local.name_prefix}-fargate-tg"
+  name        = "${substr(local.name_prefix, 0, 26)}-fg-tg"
   port        = 4000
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
