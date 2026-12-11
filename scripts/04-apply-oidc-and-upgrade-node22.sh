@@ -35,12 +35,12 @@ fi
 
 echo ""
 echo "=================================================================="
-echo " Step 1: Apply OIDC Deploy Policy in Terraform (enable_cloudfront=false)"
+echo " Step 1: Apply OIDC Trust & Deploy Policy (enable_cloudfront=false)"
 echo "=================================================================="
 terraform -chdir=infra init -input=false
 terraform -chdir=infra validate
-terraform -chdir=infra plan -var="enable_cloudfront=false" -target=aws_iam_role_policy.github_actions_deploy -out=tfplan-oidc
-read -r -p "Apply aws_iam_role_policy.github_actions_deploy? [y/N]: " CONFIRM
+terraform -chdir=infra plan -var="enable_cloudfront=false" -target=aws_iam_role.github_actions -target=aws_iam_role_policy.github_actions_deploy -out=tfplan-oidc
+read -r -p "Apply OIDC role trust & deploy policy? [y/N]: " CONFIRM
 if [[ ! "${CONFIRM}" =~ ^[Yy]$ ]]; then
   echo "Aborted by operator."
   exit 0
