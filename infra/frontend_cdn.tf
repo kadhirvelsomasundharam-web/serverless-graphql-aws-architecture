@@ -30,7 +30,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {
 }
 
 resource "aws_cloudfront_origin_access_control" "frontend" {
-  count                             = var.enable_cloudfront ? 1 : 0
   name                              = "${local.name_prefix}-s3-oac"
   description                       = "Origin Access Control for private frontend S3 bucket"
   origin_access_control_origin_type = "s3"
@@ -52,7 +51,7 @@ resource "aws_cloudfront_distribution" "frontend" {
   origin {
     domain_name              = aws_s3_bucket.frontend.bucket_regional_domain_name
     origin_id                = "s3-frontend"
-    origin_access_control_id = aws_cloudfront_origin_access_control.frontend[0].id
+    origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
   default_cache_behavior {

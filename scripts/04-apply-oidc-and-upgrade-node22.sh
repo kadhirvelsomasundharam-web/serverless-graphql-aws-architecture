@@ -39,7 +39,7 @@ echo " Step 1: Apply OIDC Trust & Deploy Policy (enable_cloudfront=false)"
 echo "=================================================================="
 terraform -chdir=infra init -input=false
 terraform -chdir=infra validate
-terraform -chdir=infra plan -var="enable_cloudfront=false" -target=aws_iam_role.github_actions -target=aws_iam_role_policy.github_actions_deploy -out=tfplan-oidc
+terraform -chdir=infra plan -var="enable_cloudfront=false" -out=tfplan-oidc
 read -r -p "Apply OIDC role trust & deploy policy? [y/N]: " CONFIRM
 if [[ ! "${CONFIRM}" =~ ^[Yy]$ ]]; then
   echo "Aborted by operator."
@@ -66,13 +66,22 @@ FARGATE_GRAPHQL_URL=$(terraform -chdir=infra output -raw internal_alb_graphql_ur
 
 (
   cd backend-lambda
-  npm ci
-  export PATH="$PWD/node_modules/.bin:$PATH"
-  npx esbuild src/handlers/queryHandler.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile=dist/queryHandler.js
-  npx esbuild src/handlers/mutationHandler.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile=dist/mutationHandler.js
-  npx esbuild src/handlers/subscriptionNotifier.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile=dist/subscriptionNotifier.js
-  sam build --template-file template.yaml
+  if [[ -d "${HOME}/.nvm/versions/node/v22.16.0/bin" ]]; then
+    export PATH="${HOME}/.nvm/versions/node/v22.16.0/bin:${PATH}"
+  fi
+  if [[ ! -x "node_modules/.bin/esbuild" ]]; then
+    npm ci
+  fi
+  export PATH="${PWD}/node_modules/.bin:${PATH}"
+  BUILD_TMP="/tmp/sam-build-node22"
+  rm -rf "${BUILD_TMP}"
+  mkdir -p "${BUILD_TMP}/dist"
+  npx esbuild src/handlers/queryHandler.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile="${BUILD_TMP}/dist/queryHandler.js"
+  npx esbuild src/handlers/mutationHandler.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile="${BUILD_TMP}/dist/mutationHandler.js"
+  npx esbuild src/handlers/subscriptionNotifier.ts --bundle --platform=node --target=node22 --minify --sourcemap --outfile="${BUILD_TMP}/dist/subscriptionNotifier.js"
+  sam build --template-file template.yaml --build-dir "${BUILD_TMP}/.aws-sam/build"
   sam deploy \
+    --template-file "${BUILD_TMP}/.aws-sam/build/template.yaml" \
     --stack-name "${SAM_STACK_NAME}" \
     --region "${AWS_REGION}" \
     --resolve-s3 \
@@ -90,6 +99,7 @@ FARGATE_GRAPHQL_URL=$(terraform -chdir=infra output -raw internal_alb_graphql_ur
       DbName="itemsdb" \
       FargateGraphqlUrl="${FARGATE_GRAPHQL_URL}" \
       AllowedOrigin="*"
+  rm -rf "${BUILD_TMP}"
 )
 
 echo ""
