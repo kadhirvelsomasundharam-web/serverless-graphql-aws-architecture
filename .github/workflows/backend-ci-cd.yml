@@ -71,13 +71,16 @@ jobs:
           node-version: '22'
 
       - name: Setup AWS SAM CLI
-        uses: aws-sam/setup-sam@v2
+        uses: aws-actions/setup-sam@v3
 
       - name: Configure AWS Credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
+        env:
+          AWS_STS_REGIONAL_ENDPOINTS: regional
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          sts-endpoint: https://sts.${{ env.AWS_REGION }}.amazonaws.com
 
       - name: Capture pre-deploy ECS and SAM state for rollback
         id: predeploy
