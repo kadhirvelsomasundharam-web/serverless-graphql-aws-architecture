@@ -133,3 +133,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "enable_cloudfront" {
+  description = "Enable CloudFront distribution, OAC, and S3 CloudFront bucket policy (requires AWS Support account verification)"
+  type        = bool
+  default     = false
+}

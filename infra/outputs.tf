@@ -54,13 +54,13 @@ output "frontend_s3_bucket" {
 }
 
 output "cloudfront_distribution_id" {
-  description = "CloudFront distribution ID for cache invalidation"
-  value       = aws_cloudfront_distribution.frontend.id
+  description = "CloudFront distribution ID for cache invalidation (empty while enable_cloudfront = false)"
+  value       = try(aws_cloudfront_distribution.frontend[0].id, "")
 }
 
 output "cloudfront_url" {
-  description = "HTTPS CloudFront URL for the React frontend"
-  value       = "https://${aws_cloudfront_distribution.frontend.domain_name}"
+  description = "HTTPS CloudFront URL for the React frontend (empty while enable_cloudfront = false)"
+  value       = var.enable_cloudfront ? "https://${aws_cloudfront_distribution.frontend[0].domain_name}" : ""
 }
 
 output "github_actions_role_arn" {

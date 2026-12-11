@@ -104,9 +104,10 @@ DB_SECRET_ARN=$(terraform -chdir=infra output -raw db_secret_arn)
 DB_HOST=$(terraform -chdir=infra output -raw rds_endpoint)
 FARGATE_GRAPHQL_URL=$(terraform -chdir=infra output -raw internal_alb_graphql_url)
 FRONTEND_BUCKET=$(terraform -chdir=infra output -raw frontend_s3_bucket)
-CF_DIST_ID=$(terraform -chdir=infra output -raw cloudfront_distribution_id)
-CF_URL=$(terraform -chdir=infra output -raw cloudfront_url)
+CF_DIST_ID=$(terraform -chdir=infra output -raw cloudfront_distribution_id 2>/dev/null || true)
+CF_URL=$(terraform -chdir=infra output -raw cloudfront_url 2>/dev/null || true)
 CF_DOMAIN="${CF_URL#https://}"
+ALLOWED_ORIGIN="${CF_URL:-*}"
 GITHUB_ROLE_ARN=$(terraform -chdir=infra output -raw github_actions_role_arn)
 SNS_TOPIC_ARN=$(terraform -chdir=infra output -raw alerts_sns_topic_arn)
 
@@ -153,6 +154,7 @@ echo "=================================================================="
 (
   cd backend-lambda
   npm ci
+  export PATH="$PWD/node_modules/.bin:$PATH"
   sam build --template-file template.yaml
   sam deploy \
     --stack-name "${SAM_STACK_NAME}" \
@@ -171,7 +173,7 @@ echo "=================================================================="
       DbPort="5432" \
       DbName="${DB_NAME}" \
       FargateGraphqlUrl="${FARGATE_GRAPHQL_URL}" \
-      AllowedOrigin="${CF_URL}"
+      AllowedOrigin="${ALLOWED_ORIGIN}"
 )
 
 GRAPHQL_QUERY_URL=$(aws cloudformation describe-stacks \
@@ -210,20 +212,29 @@ aws s3 cp frontend/dist/index.html "s3://${FRONTEND_BUCKET}/index.html" \
   --region "${AWS_REGION}" \
   --cache-control "no-cache, no-store, must-revalidate"
 
-INVALIDATION_ID=$(aws cloudfront create-invalidation \
-  --distribution-id "${CF_DIST_ID}" \
-  --paths "/*" \
-  --query 'Invalidation.Id' \
-  --output text)
-echo "Waiting for CloudFront invalidation (${INVALIDATION_ID}) to complete..."
-aws cloudfront wait invalidation-completed \
-  --distribution-id "${CF_DIST_ID}" \
-  --id "${INVALIDATION_ID}"
+if [[ -n "${CF_DIST_ID}" ]]; then
+  INVALIDATION_ID=$(aws cloudfront create-invalidation \
+    --distribution-id "${CF_DIST_ID}" \
+    --paths "/*" \
+    --query 'Invalidation.Id' \
+    --output text)
+  echo "Waiting for CloudFront invalidation (${INVALIDATION_ID}) to complete..."
+  aws cloudfront wait invalidation-completed \
+    --distribution-id "${CF_DIST_ID}" \
+    --id "${INVALIDATION_ID}"
 
-HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "${CF_URL}/")
-echo "VERIFIED: CloudFront ${CF_URL}/ returned HTTP ${HTTP_STATUS}"
-if [[ "${HTTP_STATUS}" != "200" ]]; then
-  echo "WARNING: Expected HTTP 200 from CloudFront, got ${HTTP_STATUS}." >&2
+  HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "${CF_URL}/")
+  echo "VERIFIED: CloudFront ${CF_URL}/ returned HTTP ${HTTP_STATUS}"
+  if [[ "${HTTP_STATUS}" != "200" ]]; then
+    echo "WARNING: Expected HTTP 200 from CloudFront, got ${HTTP_STATUS}." >&2
+  fi
+else
+  echo "NOTE: CloudFront distribution is disabled/pending AWS Support verification; skipping invalidation."
+  aws s3api head-object \
+    --region "${AWS_REGION}" \
+    --bucket "${FRONTEND_BUCKET}" \
+    --key "index.html" >/dev/null
+  echo "VERIFIED: s3://${FRONTEND_BUCKET}/index.html uploaded."
 fi
 
 echo ""
@@ -250,7 +261,7 @@ echo "  DB_HOST                   = ${DB_HOST}"
 echo "  DB_PORT                   = 5432"
 echo "  DB_NAME                   = ${DB_NAME}"
 echo "  FARGATE_GRAPHQL_URL       = ${FARGATE_GRAPHQL_URL}"
-echo "  ALLOWED_ORIGIN            = ${CF_URL}"
+echo "  ALLOWED_ORIGIN            = ${ALLOWED_ORIGIN}"
 echo "  FRONTEND_S3_BUCKET        = ${FRONTEND_BUCKET}"
 echo "  CLOUDFRONT_DISTRIBUTION_ID= ${CF_DIST_ID}"
 echo "  CLOUDFRONT_DOMAIN         = ${CF_DOMAIN}"
@@ -259,5 +270,7 @@ echo "  VITE_GRAPHQL_MUTATION_URL = ${GRAPHQL_MUTATION_URL}"
 echo ""
 echo "SNS Alerts Topic ARN: ${SNS_TOPIC_ARN}"
 echo "(Check your alert_email inbox to confirm the SNS subscription!)"
+echo ""
+echo "NOTE: Lambda functions run on Node.js 22 (nodejs22.x) and graphql-fargate uses node:22-alpine."
 echo ""
 echo "NEXT STEP: Run ./scripts/02-init-db.sh to initialize RDS PostgreSQL and run GraphQL smoke tests."

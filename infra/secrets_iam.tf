@@ -245,7 +245,7 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
         Sid      = "FrontendCloudFrontInvalidate"
         Effect   = "Allow"
         Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
-        Resource = aws_cloudfront_distribution.frontend.arn
+        Resource = var.enable_cloudfront ? aws_cloudfront_distribution.frontend[0].arn : "arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/*"
       },
       {
         Sid    = "EcsServiceDeployAndRollback"
@@ -265,7 +265,9 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
         Resource = [
           aws_iam_role.ecs_task_execution.arn,
           aws_iam_role.ecs_task.arn,
-          aws_iam_role.lambda_execution.arn
+          aws_iam_role.lambda_execution.arn,
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-backend-${var.environment}-*",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-backen-*"
         ]
       },
       {
@@ -283,6 +285,9 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
           "ec2:DescribeSecurityGroups",
           "ec2:DescribeVpcs",
           "iam:GetRole",
+          "iam:GetRolePolicy",
+          "iam:ListRolePolicies",
+          "iam:ListAttachedRolePolicies",
           "iam:CreateRole",
           "iam:DeleteRole",
           "iam:AttachRolePolicy",
@@ -291,6 +296,13 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
           "iam:DeleteRolePolicy",
           "iam:TagRole",
           "s3:CreateBucket",
+          "s3:GetBucketLocation",
+          "s3:GetBucketVersioning",
+          "s3:PutBucketVersioning",
+          "s3:PutBucketPolicy",
+          "s3:PutEncryptionConfiguration",
+          "s3:PutBucketPublicAccessBlock",
+          "s3:PutLifecycleConfiguration",
           "s3:PutObject",
           "s3:GetObject",
           "s3:ListBucket"

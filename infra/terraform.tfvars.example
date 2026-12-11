@@ -6,4 +6,5 @@ db_instance_class          = "db.t4g.micro"
 enable_read_replica        = false
 github_repo                = "your-org/bitcot-devops-assessment"
 create_github_oidc_provider = true
-alert_email                = ""
+enable_cloudfront           = false
+alert_email                 = ""

@@ -36,10 +36,10 @@
         <mxCell id="priv_app" value="Private Application Subnets (2 AZs)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="530" y="350" width="460" height="440" as="geometry" />
         </mxCell>
-        <mxCell id="query_lambda" value="Lambda: queryHandler&#xa;(Node.js 20, Apollo Server, lambda-sg)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+        <mxCell id="query_lambda" value="Lambda: queryHandler&#xa;(Node.js 22, Apollo Server, lambda-sg)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
           <mxGeometry x="560" y="395" width="190" height="75" as="geometry" />
         </mxCell>
-        <mxCell id="mutation_lambda" value="Lambda: mutationHandler&#xa;(Node.js 20, Apollo Server, lambda-sg)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+        <mxCell id="mutation_lambda" value="Lambda: mutationHandler&#xa;(Node.js 22, Apollo Server, lambda-sg)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
           <mxGeometry x="780" y="395" width="190" height="75" as="geometry" />
         </mxCell>
         <mxCell id="int_alb" value="Internal ALB&#xa;(Port 80, internal-alb-sg)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">

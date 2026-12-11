@@ -42,7 +42,7 @@ Parameters:
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    Runtime: nodejs22.x
     Architectures:
       - arm64
     Timeout: 15
@@ -75,7 +75,7 @@ Resources:
       BuildMethod: esbuild
       BuildProperties:
         Minify: true
-        Target: es2022
+        Target: node22
         Sourcemap: true
         EntryPoints:
           - src/handlers/queryHandler.ts
@@ -135,7 +135,7 @@ Resources:
       BuildMethod: esbuild
       BuildProperties:
         Minify: true
-        Target: es2022
+        Target: node22
         Sourcemap: true
         EntryPoints:
           - src/handlers/mutationHandler.ts
@@ -195,7 +195,7 @@ Resources:
       BuildMethod: esbuild
       BuildProperties:
         Minify: true
-        Target: es2022
+        Target: node22
         Sourcemap: true
         EntryPoints:
           - src/handlers/subscriptionNotifier.ts

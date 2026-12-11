@@ -54,9 +54,9 @@ Review each script before executing it in your terminal:
    ```
    - Verifies `AWS_PROFILE=kadhirvel-devops-admin`.
    - Runs `terraform init`, `validate`, `plan`, prompts for confirmation, and runs `terraform apply`.
-   - Builds and pushes `graphql-fargate` to ECR and waits for ECS Fargate stability.
-   - Builds and deploys the AWS SAM Lambda stack (`backend-lambda/`).
-   - Builds and syncs the React SPA (`frontend/`) to S3 and invalidates CloudFront.
+   - Builds and pushes `graphql-fargate` (`node:22-alpine`) to ECR and waits for ECS Fargate stability.
+   - Builds and deploys the AWS SAM Lambda stack (`backend-lambda/`, `nodejs22.x` runtime).
+   - Builds and syncs the React SPA (`frontend/`) to S3 and invalidates CloudFront (when `enable_cloudfront = true`).
    - Prints all GitHub Actions Secrets & Variables required for CI/CD.
 
 2. **Initialize Private RDS Database & Run Smoke Tests**:

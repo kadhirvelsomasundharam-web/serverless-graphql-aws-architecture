@@ -10,7 +10,7 @@ See [docs/architecture.mmd](docs/architecture.mmd) (Mermaid) and [docs/architect
 
 ### Request & Data Flow
 1. **Frontend Edge (`frontend/`)**: React + Vite + TypeScript SPA hosted in a private Amazon S3 bucket behind Amazon CloudFront with Origin Access Control (OAC) and HTTPS enforcement.
-2. **Serverless GraphQL Layer (`backend-lambda/`)**: Amazon API Gateway routes GraphQL requests to Node.js 20 AWS Lambda functions (`queryHandler`, `mutationHandler`) running Apollo Server inside private VPC subnets:
+2. **Serverless GraphQL Layer (`backend-lambda/`)**: Amazon API Gateway routes GraphQL requests to Node.js 22 AWS Lambda functions (`queryHandler`, `mutationHandler`) running Apollo Server inside private VPC subnets:
    - Simple queries (`items`, `item`) and mutations (`createItem`, `updateItemStatus`, `deleteItem`) connect directly to RDS PostgreSQL using cached credentials from AWS Secrets Manager.
    - Complex operations (`itemStats`, `searchItems`, `bulkUpdateStatus`, or selection depth > 3) are forwarded over the private VPC to the internal ALB fronting ECS Fargate.
    - Mutations publish item change events to an SNS topic (`ItemEventsTopic`), triggering `subscriptionNotifier`.
@@ -29,8 +29,8 @@ See [docs/architecture.mmd](docs/architecture.mmd) (Mermaid) and [docs/architect
 │   ├── schema.sql                    # PostgreSQL schema (items table, indexes, trigger)
 │   └── seed.sql                      # Idempotent seed data
 ├── frontend/                         # React + Vite + TypeScript client + Vitest tests
-├── backend-lambda/                   # Node.js 20 Lambda handlers + AWS SAM template.yaml
-├── graphql-fargate/                  # Node.js 20 Apollo Server + Dockerfile + compose
+├── backend-lambda/                   # Node.js 22 Lambda handlers + AWS SAM template.yaml
+├── graphql-fargate/                  # Node.js 22 Apollo Server + Dockerfile + compose
 ├── infra/                            # Terraform IaC (VPC, SGs, RDS, ECS, S3/CF, IAM, CW)
 ├── docs/
 │   ├── architecture.mmd              # Mermaid architecture diagram
@@ -45,7 +45,7 @@ See [docs/architecture.mmd](docs/architecture.mmd) (Mermaid) and [docs/architect
 ## Prerequisites
 
 - **Local Development & Validation**:
-  - Node.js `>= 20.x` and npm
+  - Node.js `>= 22.x` and npm
   - Docker & Docker Compose
   - Terraform `>= 1.6.0`
 - **AWS Deployment**:
@@ -166,7 +166,7 @@ Set the following in GitHub Repository **Settings → Secrets and variables → 
   `CloudFront/Internet -> API Gateway -> Lambda SG -> Internal ALB SG (80) -> ECS Fargate SG (4000) -> RDS SG (5432)`
 - **Private S3 + CloudFront OAC**: S3 `PublicAccessBlock` disables all public access; only CloudFront (`AWS:SourceArn`) can read objects via SigV4 OAC.
 - **Secrets Management**: RDS credentials and internal API keys live in AWS Secrets Manager (`infra/secrets_iam.tf`), cached in memory across warm Lambda invocations and injected via ECS container `secrets` without appearing in source code or Docker images.
-- **Non-Root Container**: `graphql-fargate/Dockerfile` builds on `node:20-alpine` and runs under non-root `appuser`.
+- **Non-Root Container**: `graphql-fargate/Dockerfile` builds on `node:22-alpine` and runs under non-root `appuser`.
 
 ---
 

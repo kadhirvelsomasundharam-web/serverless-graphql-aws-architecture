@@ -25,12 +25,12 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -83,7 +83,16 @@ jobs:
           aws s3 cp frontend/dist/index.html "s3://${{ vars.FRONTEND_S3_BUCKET }}/index.html" \
             --cache-control "no-cache, no-store, must-revalidate"
 
+      - name: Verify S3 static assets uploaded
+        run: |
+          aws s3api head-object \
+            --bucket "${{ vars.FRONTEND_S3_BUCKET }}" \
+            --key "index.html" \
+            --query '{ContentLength:ContentLength,CacheControl:CacheControl}' \
+            --output json
+
       - name: Invalidate CloudFront cache
+        if: vars.CLOUDFRONT_DISTRIBUTION_ID != ''
         run: |
           INVALIDATION_ID=$(aws cloudfront create-invalidation \
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
@@ -94,7 +103,13 @@ jobs:
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --id "$INVALIDATION_ID"
 
+      - name: Skip CloudFront invalidation while distribution is pending verification
+        if: vars.CLOUDFRONT_DISTRIBUTION_ID == ''
+        run: |
+          echo "CLOUDFRONT_DISTRIBUTION_ID is empty (pending AWS Support verification); skipped CloudFront invalidation."
+
       - name: Verify CloudFront HTTPS HTTP 200
+        if: vars.CLOUDFRONT_DOMAIN != ''
         run: |
           STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "https://${{ vars.CLOUDFRONT_DOMAIN }}/")
           echo "CloudFront returned HTTP ${STATUS}"

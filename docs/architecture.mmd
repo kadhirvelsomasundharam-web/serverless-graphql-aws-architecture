@@ -10,8 +10,8 @@ flowchart TB
         end
 
         subgraph PrivateApp["Private Application Subnets (2 AZs)"]
-            QueryLambda["Lambda: queryHandler (Node.js 20, Apollo Server)"]
-            MutationLambda["Lambda: mutationHandler (Node.js 20, Apollo Server)"]
+            QueryLambda["Lambda: queryHandler (Node.js 22, Apollo Server)"]
+            MutationLambda["Lambda: mutationHandler (Node.js 22, Apollo Server)"]
             InternalALB["Internal ALB (Port 80, SG: internal-alb-sg)"]
             Fargate["ECS Fargate Service (graphql-fargate, Port 4000, Auto Scaling)"]
         end

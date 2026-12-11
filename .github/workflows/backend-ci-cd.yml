@@ -26,12 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Verify graphql-fargate
         working-directory: graphql-fargate
@@ -63,12 +63,12 @@ jobs:
       SAM_STACK_NAME: ${{ vars.SAM_STACK_NAME || 'graphql-serverless-backend-dev' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Setup AWS SAM CLI
         uses: aws-sam/setup-sam@v2
@@ -136,6 +136,7 @@ jobs:
         working-directory: backend-lambda
         run: |
           npm ci
+          export PATH="$PWD/node_modules/.bin:$PATH"
           sam build --template-file template.yaml
           sam deploy \
             --stack-name "$SAM_STACK_NAME" \
